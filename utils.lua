@@ -148,17 +148,24 @@ function M.restore_from_trash(paths)
         return tostring(list_err)
     end
 
+    -- have to extract the `ctime` because `table.sort` doesn't play well with `TrashEntry:stat()`
+    local trash_items = {}
+    for _, entry in ipairs(trash_entries) do
+        trash_items[#trash_items + 1] = { trash_entry = entry, ctime = entry:stat().ctime }
+    end
+
     -- sort by most-recently-trashed
     -- NOTE: this only works if the files have not been modified while
     -- in the trash bin
-    table.sort(trash_entries, function(first, second)
-        return first.stat.ctime > second.stat.ctime
+    table.sort(trash_items, function(first, second)
+        return first.ctime > second.ctime
     end)
 
     local entries_to_restore = {}
 
     for _, path in ipairs(paths) do
-        for _, entry in ipairs(trash_entries) do
+        for _, item in ipairs(trash_items) do
+            local entry = item.trash_entry
             if tostring(entry.original) == tostring(path) then
                 entries_to_restore[#entries_to_restore + 1] = entry
                 break
