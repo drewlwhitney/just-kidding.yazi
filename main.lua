@@ -68,7 +68,7 @@ local operations = {
     move = function(location_map, config)
         local err = utils.move_paths(location_map)
         if err then
-            return nil, err
+            return nil, "Failed to move paths. Cause: " .. err
         end
         if config.notify then
             utils.notify(
@@ -86,7 +86,7 @@ local operations = {
     rename = function(location_map, config)
         local err = utils.move_paths(location_map)
         if err then
-            return nil, err
+            return nil, "Failed to rename paths. Cause: " .. err
         end
         if config.notify then
             utils.notify(
@@ -104,7 +104,7 @@ local operations = {
     restore = function(paths, config)
         local err = utils.restore_from_trash(paths)
         if err then
-            return nil, err
+            return nil, "Failed to restore paths. Cause: " .. err
         end
         if config.notify then
             utils.notify("Restored Files", utils.paths_to_string(paths, config.shorten_home))
@@ -131,7 +131,7 @@ local operations = {
         end
         local err = utils.delete_paths(paths)
         if err then
-            return nil, err
+            return nil, "Failed to delete paths. Cause: " .. err
         end
         return true, nil
     end,
@@ -143,7 +143,7 @@ local operations = {
     trash = function(paths, config)
         local err = utils.send_to_trash(paths)
         if err then
-            return nil, err
+            return nil, "Failed to trash paths. Cause: " .. err
         end
         return true, nil
     end,

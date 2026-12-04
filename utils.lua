@@ -18,7 +18,7 @@ end
 ---@param message string
 function M.notify_err(message)
     ya.notify({
-        title = "Error",
+        title = "just-kidding Error",
         content = message,
         timeout = 4.0,
         level = "error",
@@ -215,14 +215,14 @@ end
 ---@return string? error
 function M.delete_paths(paths)
     for _, path in pairs(paths) do
-        local cha, cha_err = fs.cha(path)
-        if cha_err then
-            return tostring(cha_err)
+        local stat, stat_err = fs.stat(path)
+        if stat_err then
+            return tostring(stat_err)
         end
 
-        ---@cast cha Cha already checked the error
+        ---@cast stat Stat already checked the error
 
-        local _, remove_err = fs.remove(cha.is_dir and "dir_all" or "file", path)
+        local _, remove_err = (stat.is_dir and fs.remove_dir or fs.remove_file)(path)
         if remove_err then
             return tostring(remove_err)
         end
