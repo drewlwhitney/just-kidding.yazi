@@ -81,9 +81,9 @@ end
 ---@return Url?
 local function ensure_none_exist(paths)
     for _, path in ipairs(paths) do
-        local cha, _ = fs.cha(path)
+        local stat, _ = fs.stat(path)
         -- this indicates the file exists
-        if cha ~= nil then
+        if stat ~= nil then
             return path
         end
     end
