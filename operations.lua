@@ -119,6 +119,7 @@ local operations = {
     ---@param config Config
     hardlink = function(path_map, config)
         --NOTE: currently this will always fail because there is no Lua API for hardlinking
+        -- TODO: awaiting https://github.com/sxyazi/yazi/issues/4542
         local err = utils.hardlink_paths(path_map)
         if err then
             return nil, "Failed to hardlink paths. Cause: " .. err
