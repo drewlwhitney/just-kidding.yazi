@@ -2,42 +2,108 @@
 
 local utils = require(".utils")
 
+---Invert a `move` or `rename` operation by swapping the `to`s and `from`s in the path map.
+---@param original Operation
+---@param _ Config
+---@return Operation operation
+local function invert_move_or_rename(original, _)
+    local payload = {}
+    -- swap the "to" and "from" locations
+    for from, to in pairs(original.payload) do
+        payload[to] = from
+    end
+    return {
+        kind = original.kind,
+        payload = payload,
+    }
+end
+
 -- used by `invert_operation()`
 local inverses = {
-    rename_or_move = function(original)
-        local payload = {}
-        -- swap the "to" and "from" locations
-        for from, to in pairs(original) do
-            payload[to] = from
-        end
+    move = invert_move_or_rename,
+
+    rename = invert_move_or_rename,
+
+    ---Invert a `restore` operation.
+    ---@param original Operation
+    ---@param config Config
+    ---@return Operation
+    restore = function(original, config)
         return {
-            kind = original.kind,
-            payload = payload,
+            kind = config.use_trash and "trash" or "delete",
+            payload = original.payload,
         }
     end,
-    trash = function(original)
+
+    ---"Invert" a `delete` operation (this returns `nil`); you cannot undo a `delete` operation.
+    ---@return nil
+    delete = function(_, _)
+        -- cannot undo delete operation
+        return nil
+    end,
+
+    ---Invert a `trash` operation.
+    ---@param original Operation
+    ---@param _ Config
+    ---@return Operation operation
+    trash = function(original, _)
         return {
             kind = "restore",
             payload = original.payload,
         }
     end,
-    restore = function(original)
+
+    ---Invert a `symlink` operation.
+    ---@param original Operation
+    ---@param _ Config
+    ---@return Operation operation
+    symlink = function(original, _)
         return {
-            kind = "trash",
+            kind = "delete_symlinks",
             payload = original.payload,
         }
     end,
-    delete = function(_)
-        -- cannot undo delete operation
-        return nil
+
+    ---Invert a `hardlink` operation.
+    ---@param original Operation
+    ---@param _ Config
+    ---@return Operation
+    hardlink = function(original, _)
+        return {
+            kind = "delete_hardlinks",
+            payload = original.payload,
+        }
+    end,
+
+    ---Invert a `delete_symlinks` operation.
+    ---@param original Operation
+    ---@param _ Config
+    ---@return Operation
+    delete_symlinks = function(original, _)
+        return {
+            kind = "symlink",
+            payload = original.payload,
+        }
+    end,
+
+    ---Invert a `delete_hardlinks` operation.
+    ---@param original Operation
+    ---@param _ Config
+    ---@return Operation
+    delete_hardlinks = function(original, _)
+        return {
+            kind = "hardlink",
+            payload = original.payload,
+        }
     end,
 }
 
 ---Invert an operation.
 ---@param original Operation
+---@param config Config
 ---@return Operation?
-local function invert_operation(original)
-    return inverses[original.kind](original)
+local function invert_operation(original, config)
+    return inverses[original.kind](original, config)
 end
 
 ---Get the top undo operation. TODO: replace with `pop_undo_operation()`
@@ -62,18 +128,18 @@ end)
 -- used by `run_operation()`
 local operations = {
     ---Move files and maybe notify.
-    ---@param location_map PathMap
+    ---@param path_map PathMap
     ---@param config Config
     ---@return boolean? ran, string? error
-    move = function(location_map, config)
-        local err = utils.move_paths(location_map)
+    move = function(path_map, config)
+        local err = utils.move_paths(path_map)
         if err then
             return nil, "Failed to move paths. Cause: " .. err
         end
         if config.notify then
             utils.notify(
                 "Moved Files",
-                utils.path_map_to_string(location_map, config.shorten_home)
+                utils.path_map_to_string(path_map, config.shorten_home)
             )
         end
         return true, nil
@@ -168,6 +234,54 @@ local operations = {
         end
         return true, nil
     end,
+
+    ---Hardlink files/folders.
+    ---@param path_map PathMap
+    ---@param config Config
+    hardlink = function(path_map, config)
+        --NOTE: currently this will always fail because there is no Lua API for hardlinking
+        local err = utils.hardlink_paths(path_map)
+        if err then
+            return nil, "Failed to hardlink paths. Cause: " .. err
+        end
+        if config.notify then
+            utils.notify(
+                "Hardlinked Files",
+                utils.path_map_to_string(path_map, config.shorten_home)
+            )
+        end
+        return true, nil
+    end,
+
+    ---Delete symlinks.
+    ---@param path_map PathMap
+    ---@param config Config
+    delete_symlinks = function(path_map, config)
+        local paths = utils.keys(path_map)
+        local err = utils.delete_paths(paths)
+        if err then
+            return nil, "Failed to delete symlinks. Cause: " .. err
+        end
+        if config.notify then
+            utils.notify("Deleted Symlinks", utils.paths_to_string(paths, config.shorten_home))
+        end
+        return true, nil
+    end,
+
+    ---Delete hardlinks.
+    ---@param path_map PathMap
+    ---@param config Config
+    delete_hardlinks = function(path_map, config)
+        local paths = utils.keys(path_map)
+        local err = utils.delete_paths(paths)
+        if err then
+            return nil, "Failed to delete hardlinks. Cause: " .. err
+        end
+        if config.notify then
+            utils.notify("Deleted Hardlinks", utils.paths_to_string(paths, config.shorten_home))
+        end
+        return true, nil
+    end,
 }
 
 ---Run an operation.
@@ -203,8 +317,6 @@ end
 ---@param body RenameBody
 local function handle_rename(state, body)
     --don't do anything if the name didn't actually change
-    --TODO: maybe remove this depending on the answer to
-    --https://github.com/sxyazi/yazi/discussions/4499
     if tostring(body.to) == tostring(body.from) then
         return
     end
@@ -284,6 +396,34 @@ local function handle_bulk_create(state, body, use_trash)
     }
 end
 
+---Handle files being symlinked.
+---@param state State
+---@param body SymlinkBody
+local function handle_symlink(state, body)
+    local payload = {}
+    for _, item in ipairs(body.items) do
+        payload[item.link] = item.target
+    end
+    state.undo_operation = {
+        kind = "delete_symlinks",
+        payload = payload,
+    }
+end
+
+---Handle files being hardlinked.
+---@param state State
+---@param body HardlinkBody
+local function handle_hardlink(state, body)
+    local payload = {}
+    for _, item in ipairs(body.items) do
+        payload[item.link] = item.original
+    end
+    state.undo_operation = {
+        kind = "delete_hardlinks",
+        payload = payload,
+    }
+end
+
 
 ---Create the config, overriding any options provided.
 ---@param opts Options
@@ -331,6 +471,8 @@ local function create_config(opts)
             copy = true,
             create = true,
             bulk_create = true,
+            symlink = true,
+            hardlink = true,
         },
     }
 
@@ -404,6 +546,20 @@ local function setup(state, opts)
         ps.sub("bulk-create", function(body)
             ---@cast body BulkCreateBody
             handle_bulk_create(state, body, use_trash)
+        end)
+    end
+
+    if oper_config.symlink then
+        ps.sub("symlink", function(body)
+            ---@cast body SymlinkBody
+            handle_symlink(state, body)
+        end)
+    end
+
+    if oper_config.hardlink then
+        ps.sub("hardlink", function(body)
+            ---@cast body HardlinkBody
+            handle_hardlink(state, body)
         end)
     end
 end

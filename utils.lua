@@ -30,7 +30,7 @@ end
 ---@generic V
 ---@param tab table<K, V>
 ---@return K[]
-local function keys(tab)
+function M.keys(tab)
     local out = {}
     for key, _ in pairs(tab) do
         out[#out + 1] = key
@@ -43,7 +43,7 @@ end
 ---@generic V
 ---@param tab table<K, V>
 ---@return V[]
-local function values(tab)
+function M.values(tab)
     local out = {}
     for _, value in pairs(tab) do
         out[#out + 1] = value
@@ -201,7 +201,7 @@ end
 ---@param path_map PathMap
 ---@return string? error
 function M.move_paths(path_map)
-    local existing_path = ensure_none_exist(values(path_map))
+    local existing_path = ensure_none_exist(M.values(path_map))
     if existing_path ~= nil then
         return "Path exists: " .. tostring(existing_path)
     end
@@ -233,17 +233,17 @@ function M.delete_paths(paths)
     end
 end
 
----Move (or rename) files in the map.
+---Symlink the keys to point to the values in the path map.
 ---@param path_map PathMap
 ---@return string? error
 function M.symlink_paths(path_map)
-    local existing_path = ensure_none_exist(values(path_map))
+    local existing_path = ensure_none_exist(M.values(path_map))
     if existing_path ~= nil then
         return "Path exists: " .. tostring(existing_path)
     end
 
-    for from, to in pairs(path_map) do
-        local stat, stat_err = fs.stat(from)
+    for link, target in pairs(path_map) do
+        local stat, stat_err = fs.stat(link)
         if stat_err then
             return tostring(stat_err)
         end
@@ -253,11 +253,17 @@ function M.symlink_paths(path_map)
         -- NOTE: this is a function call
         local _, symlink_err = (
             stat.is_dir and fs.symlink_dir or fs.symlink_file
-        )(to, tostring(from))
+        )(target, tostring(link))
         if symlink_err then
             return tostring(symlink_err)
         end
     end
+end
+
+---Hardlink the keys to point to the values in the path map.
+---@param path_map PathMap
+function M.hardlink_paths(path_map)
+    return "UNIMPLEMENTED"
 end
 
 return M

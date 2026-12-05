@@ -56,6 +56,8 @@ require("just-kidding"):setup({
         copy = true,
         create = true,
         bulk_create = true,
+        symlink = true,
+        hardlink = true,
     },
 })
 ```

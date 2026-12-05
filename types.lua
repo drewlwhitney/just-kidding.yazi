@@ -2,15 +2,11 @@
 
 ---@alias PathMap table<Url, Url>
 
----@class FromTo
----@field from Url
----@field to Url
-
 ---@class MoveBody
----@field items FromTo[]
+---@field items { from: Url, to: Url }[]
 
 ---@class CopyBody
----@field items FromTo[]
+---@field items { from: Url, to: Url }[]
 
 ---@class RenameBody
 ---@field tab integer
@@ -30,6 +26,12 @@
 ---@class BulkCreateBody
 ---@field urls Url[]
 
+---@class SymlinkBody
+---@field items { target: Url, link: Url }[]
+
+---@class HardlinkBody
+---@field items { original: Url, link: Url }[]
+
 ---@class State
 ---@field undo_operation Operation?
 ---@field config Config
@@ -38,7 +40,7 @@
 
 ---@class Operation
 ---@field payload OperationPayload
----@field kind "move" | "rename" | "restore" | "delete" | "trash"
+---@field kind "move" | "rename" | "restore" | "delete" | "trash" | "symlink" | "delete_symlinks" | "delete_hardlinks"
 
 ---@class Config
 ---@field notify boolean
@@ -53,6 +55,8 @@
 ---    copy: boolean,
 ---    create: boolean,
 ---    bulk_create: boolean,
+---    symlink: boolean,
+---    hardlink: boolean,
 ---    }
 
 ---@class Options
@@ -68,4 +72,6 @@
 ---    copy: boolean?,
 ---    create: boolean?,
 ---    bulk_create: boolean?,
+---    symlink: boolean?,
+---    hardlink: boolean?,
 ---    }?
