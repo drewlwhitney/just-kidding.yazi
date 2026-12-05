@@ -80,18 +80,18 @@ local operations = {
     end,
 
     ---Rename files and maybe notify.
-    ---@param location_map PathMap
+    ---@param path_map PathMap
     ---@param config Config
     ---@return boolean? ran, string? error
-    rename = function(location_map, config)
-        local err = utils.move_paths(location_map)
+    rename = function(path_map, config)
+        local err = utils.move_paths(path_map)
         if err then
             return nil, "Failed to rename paths. Cause: " .. err
         end
         if config.notify then
             utils.notify(
                 "Renamed Files",
-                utils.path_map_to_string(location_map, config.shorten_home)
+                utils.path_map_to_string(path_map, config.shorten_home)
             )
         end
         return true, nil
@@ -150,6 +150,21 @@ local operations = {
         end
         if config.notify then
             utils.notify("Trashed Files", utils.paths_to_string(paths, config.shorten_home))
+        end
+        return true, nil
+    end,
+
+    ---Symlink files/folders.
+    ---@param path_map PathMap
+    ---@param config Config
+    ---@return boolean? ran, string? error
+    symlink = function(path_map, config)
+        local err = utils.symlink_paths(path_map)
+        if err then
+            return nil, "Failed to symlink paths. Cause: " .. err
+        end
+        if config.notify then
+            utils.notify("Symlinked Files", utils.path_map_to_string(path_map, config.shorten_home))
         end
         return true, nil
     end,

@@ -203,7 +203,7 @@ end
 function M.move_paths(path_map)
     local existing_path = ensure_none_exist(values(path_map))
     if existing_path ~= nil then
-        return "File exists: " .. tostring(existing_path)
+        return "Path exists: " .. tostring(existing_path)
     end
 
     for from, to in pairs(path_map) do
@@ -229,6 +229,33 @@ function M.delete_paths(paths)
         local _, remove_err = (stat.is_dir and fs.remove_dir or fs.remove_file)(path)
         if remove_err then
             return tostring(remove_err)
+        end
+    end
+end
+
+---Move (or rename) files in the map.
+---@param path_map PathMap
+---@return string? error
+function M.symlink_paths(path_map)
+    local existing_path = ensure_none_exist(values(path_map))
+    if existing_path ~= nil then
+        return "Path exists: " .. tostring(existing_path)
+    end
+
+    for from, to in pairs(path_map) do
+        local stat, stat_err = fs.stat(from)
+        if stat_err then
+            return tostring(stat_err)
+        end
+
+        ---@cast stat Stat already checked the error
+
+        -- NOTE: this is a function call
+        local _, symlink_err = (
+            stat.is_dir and fs.symlink_dir or fs.symlink_file
+        )(to, tostring(from))
+        if symlink_err then
+            return tostring(symlink_err)
         end
     end
 end
