@@ -79,7 +79,7 @@ local operations = {
         return true, nil
     end,
 
-    ---Move files and maybe notify.
+    ---Rename files and maybe notify.
     ---@param location_map PathMap
     ---@param config Config
     ---@return boolean? ran, string? error
@@ -109,7 +109,7 @@ local operations = {
         if config.notify then
             utils.notify("Restored Files", utils.paths_to_string(paths, config.shorten_home))
         end
-        return true, err
+        return true, nil
     end,
 
     ---Permanently delete files/folders. Cannot be undone.
@@ -133,6 +133,9 @@ local operations = {
         if err then
             return nil, "Failed to delete paths. Cause: " .. err
         end
+        if config.notify then
+            utils.notify("Deleted Files", utils.paths_to_string(paths, config.shorten_home))
+        end
         return true, nil
     end,
 
@@ -144,6 +147,9 @@ local operations = {
         local err = utils.send_to_trash(paths)
         if err then
             return nil, "Failed to trash paths. Cause: " .. err
+        end
+        if config.notify then
+            utils.notify("Trashed Files", utils.paths_to_string(paths, config.shorten_home))
         end
         return true, nil
     end,
