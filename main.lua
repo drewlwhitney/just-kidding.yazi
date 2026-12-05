@@ -1,110 +1,9 @@
 -- you can use this to write an UNDO plugin
 
 local utils = require(".utils")
-
----Invert a `move` or `rename` operation by swapping the `to`s and `from`s in the path map.
----@param original Operation
----@param _ Config
----@return Operation operation
-local function invert_move_or_rename(original, _)
-    local payload = {}
-    -- swap the "to" and "from" locations
-    for from, to in pairs(original.payload) do
-        payload[to] = from
-    end
-    return {
-        kind = original.kind,
-        payload = payload,
-    }
-end
-
--- used by `invert_operation()`
-local inverses = {
-    move = invert_move_or_rename,
-
-    rename = invert_move_or_rename,
-
-    ---Invert a `restore` operation.
-    ---@param original Operation
-    ---@param config Config
-    ---@return Operation
-    restore = function(original, config)
-        return {
-            kind = config.use_trash and "trash" or "delete",
-            payload = original.payload,
-        }
-    end,
-
-    ---"Invert" a `delete` operation (this returns `nil`); you cannot undo a `delete` operation.
-    ---@return nil
-    delete = function(_, _)
-        -- cannot undo delete operation
-        return nil
-    end,
-
-    ---Invert a `trash` operation.
-    ---@param original Operation
-    ---@param _ Config
-    ---@return Operation operation
-    trash = function(original, _)
-        return {
-            kind = "restore",
-            payload = original.payload,
-        }
-    end,
-
-    ---Invert a `symlink` operation.
-    ---@param original Operation
-    ---@param _ Config
-    ---@return Operation operation
-    symlink = function(original, _)
-        return {
-            kind = "delete_symlinks",
-            payload = original.payload,
-        }
-    end,
-
-    ---Invert a `hardlink` operation.
-    ---@param original Operation
-    ---@param _ Config
-    ---@return Operation
-    hardlink = function(original, _)
-        return {
-            kind = "delete_hardlinks",
-            payload = original.payload,
-        }
-    end,
-
-    ---Invert a `delete_symlinks` operation.
-    ---@param original Operation
-    ---@param _ Config
-    ---@return Operation
-    delete_symlinks = function(original, _)
-        return {
-            kind = "symlink",
-            payload = original.payload,
-        }
-    end,
-
-    ---Invert a `delete_hardlinks` operation.
-    ---@param original Operation
-    ---@param _ Config
-    ---@return Operation
-    delete_hardlinks = function(original, _)
-        return {
-            kind = "hardlink",
-            payload = original.payload,
-        }
-    end,
-}
-
----Invert an operation.
----@param original Operation
----@param config Config
----@return Operation?
-local function invert_operation(original, config)
-    return inverses[original.kind](original, config)
-end
+local handlers = require(".handlers")
+local operations = require(".operations")
+local inverse = require(".inverse")
 
 ---Get the top undo operation. TODO: replace with `pop_undo_operation()`
 local get_undo_operation = ya.sync(function(state)
@@ -119,311 +18,24 @@ local set_undo_operation = ya.sync(function(state, undo_operation)
     state.undo_operation = undo_operation
 end)
 
+---Get the top redo operation. TODO: replace with `pop_redo_operation()`
+local get_redo_operation = ya.sync(function(state)
+    local op = state.redo_operation
+    --- reset the operation
+    state.redo_operation = nil
+    return op
+end)
+
+---Set the redo operation. TODO: replace with `push_redo_operation()`
+local set_redo_operation = ya.sync(function(state, redo_operation)
+    state.redo_operation = redo_operation
+end)
+
 ---Get the config.
 ---@return Config
 local get_config = ya.sync(function(state)
     return state.config
 end)
-
--- used by `run_operation()`
-local operations = {
-    ---Move files and maybe notify.
-    ---@param path_map PathMap
-    ---@param config Config
-    ---@return boolean? ran, string? error
-    move = function(path_map, config)
-        local err = utils.move_paths(path_map)
-        if err then
-            return nil, "Failed to move paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify(
-                "Moved Files",
-                utils.path_map_to_string(path_map, config.shorten_home)
-            )
-        end
-        return true, nil
-    end,
-
-    ---Rename files and maybe notify.
-    ---@param path_map PathMap
-    ---@param config Config
-    ---@return boolean? ran, string? error
-    rename = function(path_map, config)
-        local err = utils.move_paths(path_map)
-        if err then
-            return nil, "Failed to rename paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify(
-                "Renamed Files",
-                utils.path_map_to_string(path_map, config.shorten_home)
-            )
-        end
-        return true, nil
-    end,
-
-    ---Restore files from the trash.
-    ---@param paths Url[]
-    ---@param config Config
-    ---@return boolean? ran, string? error
-    restore = function(paths, config)
-        local err = utils.restore_from_trash(paths)
-        if err then
-            return nil, "Failed to restore paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify("Restored Files", utils.paths_to_string(paths, config.shorten_home))
-        end
-        return true, nil
-    end,
-
-    ---Permanently delete files/folders. Cannot be undone.
-    ---@param paths Url[]
-    ---@param config Config
-    ---@return boolean? ran, string? error
-    delete = function(paths, config)
-        if config.prompt_delete then
-            local proceed = ya.confirm({
-                pos = { "center", w = 70, h = 20 },
-                title = "Permanently delete " .. #paths .. " files?",
-                body = ui.Text(
-                    utils.format_path_list(paths, config.shorten_home)
-                ):align(ui.Align.LEFT),
-            })
-            if not proceed then
-                return false, nil
-            end
-        end
-        local err = utils.delete_paths(paths)
-        if err then
-            return nil, "Failed to delete paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify("Deleted Files", utils.paths_to_string(paths, config.shorten_home))
-        end
-        return true, nil
-    end,
-
-    ---Send files/folders to the trash.
-    ---@param paths Url[]
-    ---@param config Config
-    ---@return boolean? ran, string? error
-    trash = function(paths, config)
-        local err = utils.send_to_trash(paths)
-        if err then
-            return nil, "Failed to trash paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify("Trashed Files", utils.paths_to_string(paths, config.shorten_home))
-        end
-        return true, nil
-    end,
-
-    ---Symlink files/folders.
-    ---@param path_map PathMap
-    ---@param config Config
-    ---@return boolean? ran, string? error
-    symlink = function(path_map, config)
-        local err = utils.symlink_paths(path_map)
-        if err then
-            return nil, "Failed to symlink paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify("Symlinked Files", utils.path_map_to_string(path_map, config.shorten_home))
-        end
-        return true, nil
-    end,
-
-    ---Hardlink files/folders.
-    ---@param path_map PathMap
-    ---@param config Config
-    hardlink = function(path_map, config)
-        --NOTE: currently this will always fail because there is no Lua API for hardlinking
-        local err = utils.hardlink_paths(path_map)
-        if err then
-            return nil, "Failed to hardlink paths. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify(
-                "Hardlinked Files",
-                utils.path_map_to_string(path_map, config.shorten_home)
-            )
-        end
-        return true, nil
-    end,
-
-    ---Delete symlinks.
-    ---@param path_map PathMap
-    ---@param config Config
-    delete_symlinks = function(path_map, config)
-        local paths = utils.keys(path_map)
-        local err = utils.delete_paths(paths)
-        if err then
-            return nil, "Failed to delete symlinks. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify("Deleted Symlinks", utils.paths_to_string(paths, config.shorten_home))
-        end
-        return true, nil
-    end,
-
-    ---Delete hardlinks.
-    ---@param path_map PathMap
-    ---@param config Config
-    delete_hardlinks = function(path_map, config)
-        local paths = utils.keys(path_map)
-        local err = utils.delete_paths(paths)
-        if err then
-            return nil, "Failed to delete hardlinks. Cause: " .. err
-        end
-        if config.notify then
-            utils.notify("Deleted Hardlinks", utils.paths_to_string(paths, config.shorten_home))
-        end
-        return true, nil
-    end,
-}
-
----Run an operation.
----@param operation Operation
----@param config Config
----@return boolean? ran, string? error
-local function run_operation(operation, config)
-    local ran, err = operations[operation.kind](operation.payload, config)
-    if err then
-        return nil, err
-    end
-    return ran, nil
-end
-
----Handle files being moved (i.e. cut/paste).
----@param state State
----@param body MoveBody
-local function handle_move(state, body)
-    local payload = {}
-    for _, item in ipairs(body.items) do
-        payload[item.to] = item.from
-    end
-
-    -- store the "from-to" path map in reverse
-    state.undo_operation = {
-        kind = "move",
-        payload = payload,
-    }
-end
-
----Handle a single file being renamed.
----@param state State
----@param body RenameBody
-local function handle_rename(state, body)
-    --don't do anything if the name didn't actually change
-    if tostring(body.to) == tostring(body.from) then
-        return
-    end
-
-    local payload = {}
-    payload[body.to] = body.from
-    -- store the "from" and "to" paths in reverse
-    state.undo_operation = {
-        kind = "rename",
-        -- using the same payload as a bulk rename
-        payload = payload,
-    }
-end
-
----Handle multiple files being renamed at once.
----@param state State
----@param body BulkRenameBody
-local function handle_bulk_rename(state, body)
-    -- store the "from" and "to" paths in reverse
-    local payload = {}
-    for from, to in pairs(body) do
-        payload[to] = from
-    end
-    state.undo_operation = {
-        kind = "rename",
-        payload = payload,
-    }
-end
-
----Handle files being trashed.
----@param state State
----@param body TrashBody
-local function handle_trash(state, body)
-    -- store the trashed paths
-    state.undo_operation = {
-        kind = "restore",
-        payload = body.urls,
-    }
-end
-
----Handle files being copied.
----@param state State
----@param body CopyBody
----@param use_trash boolean
-local function handle_copy(state, body, use_trash)
-    -- discard the sources, store the destinations
-    local destinations = {}
-    for _, item in ipairs(body.items) do
-        destinations[#destinations + 1] = item.to
-    end
-
-    state.undo_operation = {
-        kind = use_trash and "trash" or "delete",
-        payload = destinations,
-    }
-end
-
----Handle a single file being created.
----@param state State
----@param body CreateBody
----@param use_trash boolean
-local function handle_create(state, body, use_trash)
-    state.undo_operation = {
-        kind = use_trash and "trash" or "delete",
-        payload = { body.url },
-    }
-end
-
----Handle multiple files being created.
----@param state State
----@param body BulkCreateBody
----@param use_trash boolean
-local function handle_bulk_create(state, body, use_trash)
-    state.undo_operation = {
-        kind = use_trash and "trash" or "delete",
-        payload = body.urls,
-    }
-end
-
----Handle files being symlinked.
----@param state State
----@param body SymlinkBody
-local function handle_symlink(state, body)
-    local payload = {}
-    for _, item in ipairs(body.items) do
-        payload[item.link] = item.target
-    end
-    state.undo_operation = {
-        kind = "delete_symlinks",
-        payload = payload,
-    }
-end
-
----Handle files being hardlinked.
----@param state State
----@param body HardlinkBody
-local function handle_hardlink(state, body)
-    local payload = {}
-    for _, item in ipairs(body.items) do
-        payload[item.link] = item.original
-    end
-    state.undo_operation = {
-        kind = "delete_hardlinks",
-        payload = payload,
-    }
-end
-
 
 ---Create the config, overriding any options provided.
 ---@param opts Options
@@ -473,6 +85,7 @@ local function create_config(opts)
             bulk_create = true,
             symlink = true,
             hardlink = true,
+            delete = true,
         },
     }
 
@@ -493,19 +106,20 @@ local function setup(state, opts)
 
     -- handle file moves (i.e. cut/paste)
     if oper_config.move then
-        if state.config.operations.move then
-            ps.sub("move", function(body)
-                ---@cast body MoveBody
-                handle_move(state, body)
-            end)
-        end
+        ps.sub("move", function(body)
+            ---@cast body MoveBody
+            handlers.handle_move(state, body)
+            -- NOTE: if you switch to a stack-based system, make sure you clear the whole stack here
+            set_redo_operation(nil)
+        end)
     end
 
     -- handle single-file renames
     if oper_config.rename then
         ps.sub("rename", function(body)
             ---@cast body RenameBody
-            handle_rename(state, body)
+            handlers.handle_rename(state, body)
+            set_redo_operation(nil)
         end)
     end
 
@@ -513,7 +127,8 @@ local function setup(state, opts)
     if oper_config.bulk_rename then
         ps.sub("bulk-rename", function(body)
             ---@cast body BulkRenameBody
-            handle_bulk_rename(state, body)
+            handlers.handle_bulk_rename(state, body)
+            set_redo_operation(nil)
         end)
     end
 
@@ -521,7 +136,8 @@ local function setup(state, opts)
     if oper_config.trash then
         ps.sub("trash", function(body)
             ---@cast body TrashBody
-            handle_trash(state, body)
+            handlers.handle_trash(state, body)
+            set_redo_operation(nil)
         end)
     end
 
@@ -529,7 +145,8 @@ local function setup(state, opts)
     if oper_config.copy then
         ps.sub("duplicate", function(body)
             ---@cast body CopyBody
-            handle_copy(state, body, use_trash)
+            handlers.handle_copy(state, body, use_trash)
+            set_redo_operation(nil)
         end)
     end
 
@@ -537,7 +154,8 @@ local function setup(state, opts)
     if oper_config.create then
         ps.sub("create", function(body)
             ---@cast body CreateBody
-            handle_create(state, body, use_trash)
+            handlers.handle_create(state, body, use_trash)
+            set_redo_operation(nil)
         end)
     end
 
@@ -545,44 +163,81 @@ local function setup(state, opts)
     if oper_config.create then
         ps.sub("bulk-create", function(body)
             ---@cast body BulkCreateBody
-            handle_bulk_create(state, body, use_trash)
+            handlers.handle_bulk_create(state, body, use_trash)
+            set_redo_operation(nil)
         end)
     end
 
     if oper_config.symlink then
         ps.sub("symlink", function(body)
             ---@cast body SymlinkBody
-            handle_symlink(state, body)
+            handlers.handle_symlink(state, body)
+            set_redo_operation(nil)
         end)
     end
 
     if oper_config.hardlink then
         ps.sub("hardlink", function(body)
             ---@cast body HardlinkBody
-            handle_hardlink(state, body)
+            handlers.handle_hardlink(state, body)
+            set_redo_operation(nil)
+        end)
+    end
+
+    if oper_config.delete then
+        -- all this does is reset the redo history on permanent deletes
+        ps.sub("delete", function(_)
+            set_redo_operation(nil)
         end)
     end
 end
 
 return {
     setup = setup,
-    entry = function(_self, _job)
-        local undo_operation = get_undo_operation()
-        ---@cast undo_operation Operation
+    entry = function(_self, job)
+        local args = job.args or {}
+        if not args.redo then -- undo
+            local undo_operation = get_undo_operation()
+            ---@cast undo_operation Operation the function returns the correct type
 
-        if undo_operation == nil then
-            return
-        end
+            if undo_operation == nil then
+                return
+            end
 
-        local config = get_config()
+            local config = get_config()
 
-        local ran, err = run_operation(undo_operation, config)
-        if err then
-            utils.notify_err(err)
-        end
-        -- if the operation did not run, put it back on the stack
-        if err ~= nil or not ran then
-            set_undo_operation(undo_operation)
+            local ran, err = operations.run_operation(undo_operation, config)
+            if err then
+                utils.notify_err(err)
+            end
+            if err ~= nil or not ran then
+                -- if the operation did not run, put it back on the stack
+                set_undo_operation(undo_operation)
+            else
+                -- otherwise, the operation ran, so put it on the redo stack
+                set_redo_operation(inverse.invert_operation(undo_operation))
+            end
+        else -- redo
+            local redo_operation = get_redo_operation()
+            ---@cast redo_operation Operation the function returns the correct type
+
+            if redo_operation == nil then
+                return
+            end
+
+            local config = get_config()
+
+            local ran, err = operations.run_operation(redo_operation, config)
+            if err then
+                utils.notify_err(err)
+            end
+            if err ~= nil or not ran then
+                -- if the operation did not run, put it back on the stack
+                set_redo_operation(redo_operation)
+            else
+                -- otherwise, the operation ran, so put it on the redo stack
+                set_undo_operation(inverse.invert_operation(redo_operation))
+            end
         end
     end,
 }

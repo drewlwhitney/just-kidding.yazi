@@ -27,7 +27,7 @@
 ---@field urls Url[]
 
 ---@class SymlinkBody
----@field items { target: Url, link: Url }[]
+---@field items { target: Path, link: Url }[]
 
 ---@class HardlinkBody
 ---@field items { original: Url, link: Url }[]
@@ -57,6 +57,7 @@
 ---    bulk_create: boolean,
 ---    symlink: boolean,
 ---    hardlink: boolean,
+---    delete: boolean,
 ---    }
 
 ---@class Options
@@ -74,4 +75,5 @@
 ---    bulk_create: boolean?,
 ---    symlink: boolean?,
 ---    hardlink: boolean?,
+---    delete: boolean?,
 ---    }?

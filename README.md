@@ -35,6 +35,11 @@ require("just-kidding"):setup({
 on = "j"
 run = "plugin just-kidding"
 desc = "Undo last operation"
+
+[[mgr.prepend_keymap]]
+on = "J"
+run = "plugin just-kidding -- --redo"
+desc = "Redo last un-done operation"
 ```
 
 ## Config
@@ -58,6 +63,9 @@ require("just-kidding"):setup({
         bulk_create = true,
         symlink = true,
         hardlink = true,
+        -- this can't be undone, but it affects whether permanent deletions
+        -- wipe the redo history
+        delete = true,
     },
 })
 ```

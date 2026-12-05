@@ -1,4 +1,4 @@
--- utility functions for the plugin
+-- Utility functions for the plugin
 
 local M = {}
 
@@ -62,13 +62,14 @@ function M.shorten_home(path)
     return string.gsub(path, homedir, '~', 1)
 end
 
-local function dump(o)
+-- for debugging only
+function M.dump(o)
     if type(o) == 'table' then
         local s = '{ '
         for k, v in pairs(o) do
             local foo = ""
             if type(k) ~= 'number' then foo = '"' .. foo .. '"' end
-            s = s .. '[' .. foo .. '] = ' .. dump(v) .. ','
+            s = s .. '[' .. foo .. '] = ' .. M.dump(v) .. ','
         end
         return s .. '} '
     else
@@ -81,7 +82,7 @@ end
 ---@return Url?
 local function ensure_none_exist(paths)
     for _, path in ipairs(paths) do
-        local stat, _ = fs.stat(path)
+        local stat, _ = fs.lstat(path)
         -- this indicates the file exists
         if stat ~= nil then
             return path
@@ -185,7 +186,7 @@ end
 function M.send_to_trash(paths)
     for _, path in ipairs(paths) do
         -- mainly based on https://github.com/sxyazi/yazi/pull/4521
-        local stat, stat_err = fs.stat(path)
+        local stat, stat_err = fs.lstat(path)
         if stat_err then
             return tostring(stat_err)
         end
@@ -219,7 +220,7 @@ end
 ---@return string? error
 function M.delete_paths(paths)
     for _, path in pairs(paths) do
-        local stat, stat_err = fs.stat(path)
+        local stat, stat_err = fs.lstat(path)
         if stat_err then
             return tostring(stat_err)
         end
@@ -237,23 +238,23 @@ end
 ---@param path_map PathMap
 ---@return string? error
 function M.symlink_paths(path_map)
-    local existing_path = ensure_none_exist(M.values(path_map))
+    local existing_path = ensure_none_exist(M.keys(path_map))
     if existing_path ~= nil then
         return "Path exists: " .. tostring(existing_path)
     end
 
     for link, target in pairs(path_map) do
-        local stat, stat_err = fs.stat(link)
+        local stat, stat_err = fs.lstat(target)
         if stat_err then
             return tostring(stat_err)
         end
 
         ---@cast stat Stat already checked the error
 
-        -- NOTE: this is a function call
-        local _, symlink_err = (
-            stat.is_dir and fs.symlink_dir or fs.symlink_file
-        )(target, tostring(link))
+        local _, symlink_err = (stat.is_dir and fs.symlink_dir or fs.symlink_file)(
+            link,
+            tostring(target) -- this must be a `string`, not a `Url`
+        )
         if symlink_err then
             return tostring(symlink_err)
         end
