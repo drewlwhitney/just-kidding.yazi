@@ -183,13 +183,17 @@ end
 ---@param paths Url[]
 ---@return string? error
 function M.send_to_trash(paths)
-    local path_strings = {}
     for _, path in ipairs(paths) do
-        path_strings[#path_strings + 1] = tostring(path)
-    end
-    local _, error = Command("trash-put"):arg(path_strings):output()
-    if error then
-        return tostring(error)
+        -- mainly based on https://github.com/sxyazi/yazi/pull/4521
+        local stat, stat_err = fs.stat(path)
+        if stat_err then
+            return tostring(stat_err)
+        end
+        local to = fs.prepare(Url("trash:///@//" .. path.name), { from = path, stat = stat })
+        local _, move_err = fs.move(path, to)
+        if move_err then
+            return tostring(move_err)
+        end
     end
 end
 
@@ -203,7 +207,7 @@ function M.move_paths(path_map)
     end
 
     for from, to in pairs(path_map) do
-        local _, err = fs.rename(from, to)
+        local _, err = fs.move(from, to)
         if err then
             return tostring(err)
         end
