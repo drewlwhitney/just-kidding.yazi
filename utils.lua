@@ -264,8 +264,12 @@ end
 ---Hardlink the keys to point to the values in the path map.
 ---@param path_map PathMap
 function M.hardlink_paths(path_map)
-    -- TODO: awaiting https://github.com/sxyazi/yazi/issues/4542
-    return "UNIMPLEMENTED"
+    for link, original in pairs(path_map) do
+        local _, err = fs.hardlink(original, link)
+        if err then
+            return tostring(err)
+        end
+    end
 end
 
 return M
